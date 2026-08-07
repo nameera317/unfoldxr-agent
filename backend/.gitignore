@@ -1,0 +1,12 @@
+# Secrets — never commit real API keys
+.env
+*.env
+!.env.example
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+venv/
+.venv/
+*.egg-info/

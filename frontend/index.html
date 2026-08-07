@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <title>Field Service Assistant</title>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.0/marked.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f5f6f8;
+      color: #1a1a1a;
+    }
+
+    #root {
+      display: flex;
+      height: 100vh;
+    }
+
+    .sidebar {
+      width: 300px;
+      background: #fff;
+      border-right: 1px solid #e2e2e2;
+      padding: 16px;
+      overflow-y: auto;
+    }
+
+    .sidebar h2 {
+      font-size: 14px;
+      text-transform: uppercase;
+      color: #888;
+      margin-bottom: 12px;
+    }
+
+    .wo-card {
+      border: 1px solid #e2e2e2;
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 10px;
+      font-size: 13px;
+    }
+
+    .wo-card .id {
+      font-weight: 700;
+    }
+
+    .wo-card .status {
+      display: inline-block;
+      margin-top: 4px;
+      padding: 2px 8px;
+      border-radius: 12px;
+      font-size: 11px;
+      background: #eef2ff;
+      color: #3b4bcf;
+    }
+
+    .chat-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .msg {
+      max-width: 70%;
+      padding: 10px 14px;
+      border-radius: 12px;
+      line-height: 1.4;
+      font-size: 14px;
+      white-space: pre-wrap;
+    }
+
+    .msg.user {
+      align-self: flex-end;
+      background: #2563eb;
+      color: #fff;
+    }
+
+    .msg.assistant {
+      align-self: flex-start;
+      background: #fff;
+      border: 1px solid #e2e2e2;
+    }
+
+    .tool-log {
+      align-self: flex-start;
+      font-size: 11px;
+      color: #888;
+      font-family: monospace;
+    }
+
+    .input-bar {
+      display: flex;
+      padding: 16px;
+      border-top: 1px solid #e2e2e2;
+      background: #fff;
+      gap: 8px;
+    }
+
+    .input-bar input {
+      flex: 1;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+      font-size: 14px;
+    }
+
+    .input-bar button {
+      padding: 10px 18px;
+      border-radius: 8px;
+      border: none;
+      background: #2563eb;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .input-bar button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    const API_BASE = "http://localhost:8000";
+
+    function App() {
+      const [sessionId, setSessionId] = useState(() => localStorage.getItem("session_id") || null);
+      const [messages, setMessages] = useState([
+        { role: "assistant", text: "Hi, I'm your field service assistant. Ask me about your work orders, or ask me to update one." }
+      ]);
+      const [input, setInput] = useState("");
+      const [loading, setLoading] = useState(false);
+      const [workOrders, setWorkOrders] = useState([]);
+      const bottomRef = useRef(null);
+
+      useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
+
+      const refreshWorkOrders = async (sid) => {
+        if (!sid) return;
+        try {
+          const res = await fetch(`${API_BASE}/work_orders?session_id=${sid}`);
+          if (res.ok) setWorkOrders(await res.json());
+        } catch (e) { /* backend not up yet, ignore */ }
+      };
+
+      useEffect(() => { refreshWorkOrders(sessionId); }, [sessionId]);
+
+      const send = async () => {
+        if (!input.trim() || loading) return;
+        const userMsg = input;
+        setInput("");
+        setMessages((m) => [...m, { role: "user", text: userMsg }]);
+        setLoading(true);
+        try {
+          const res = await fetch(`${API_BASE}/chat`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ message: userMsg, session_id: sessionId }),
+          });
+          const data = await res.json();
+          if (!sessionId) {
+            setSessionId(data.session_id);
+            localStorage.setItem("session_id", data.session_id);
+          }
+          setMessages((m) => [...m, { role: "assistant", text: data.reply }]);
+          refreshWorkOrders(data.session_id);
+        } catch (e) {
+          setMessages((m) => [...m, { role: "assistant", text: "Error reaching backend. Is it running on :8000?" }]);
+        }
+        setLoading(false);
+      };
+
+      return (
+        <React.Fragment>
+          <div className="sidebar">
+            <h2>My Work Orders</h2>
+            {workOrders.map((wo) => (
+              <div className="wo-card" key={wo.id}>
+                <div className="id">{wo.id} — {wo.assetType}</div>
+                <div>{wo.title}</div>
+                <div className="status">{wo.status}</div>
+                {wo.escalated && <div style={{ color: "#c0392b", marginTop: 4 }}>⚠ Escalated: {wo.escalationReason}</div>}
+                {wo.notes?.length > 0 && (
+                  <div style={{ marginTop: 6, color: "#555" }}>
+                    Notes: {wo.notes.join("; ")}
+                  </div>
+                )}
+              </div>
+            ))}
+            {workOrders.length === 0 && <div style={{ color: "#999", fontSize: 13 }}>No data yet — send a message to start a session.</div>}
+          </div>
+          <div className="chat-area">
+            <div className="messages">
+              {messages.map((m, i) => (
+                <div key={i} className={`msg ${m.role}`} dangerouslySetInnerHTML={{ __html: m.role === "assistant" ? marked.parse(m.text) : m.text }} />
+              ))}
+              {loading && <div className="tool-log">assistant is thinking…</div>}
+              <div ref={bottomRef} />
+            </div>
+            <div className="input-bar">
+              <input
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && send()}
+                placeholder="Ask about a work order, or tell me to update one…"
+              />
+              <button onClick={send} disabled={loading}>Send</button>
+            </div>
+          </div>
+        </React.Fragment>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+
+</html>
