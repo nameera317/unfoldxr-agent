@@ -147,7 +147,7 @@
   <script type="text/babel">
     const { useState, useEffect, useRef } = React;
 
-    const API_BASE = "http://localhost:8000";
+    const API_BASE = "https://unfoldxr-agent.onrender.com";
 
     function App() {
       const [sessionId, setSessionId] = useState(() => localStorage.getItem("session_id") || null);
